@@ -8,6 +8,7 @@ const exampleFile = name => resolve(dirname(import.meta.url), "../examples/", na
 const jsonFile = name => JSON.parse(fs.readFileSync(exampleFile(name)))
 import convert from "../lib/jskos-convert.js"
 import { Readable, Writable } from "stream"
+import { text } from "stream/consumers"
 
 describe("convert-concepts", () => {
 
@@ -42,6 +43,17 @@ describe("convert-concepts", () => {
       stream = stream.pipe(steps[i])
     }
     stream.pipe(outStream)
+  })
+
+  it("recognizes the level column after a UTF-8 BOM", async () => {
+    const input = Readable.from(["\uFEFFlevel,notation\n0,G\n1,G1\n"])
+    const registry = jsonFile("registry.json")
+    const steps = convert({ from: "csv", to: "ndjson", type: "concept", registry, scheme: "example" })
+    const output = steps.reduce((stream, step) => stream.pipe(step), input)
+    const [parent, child] = (await text(output)).trim().split("\n").map(JSON.parse)
+
+    assert.deepStrictEqual(parent.topConceptOf, [{ uri: registry.schemes[0].uri }])
+    assert.deepStrictEqual(child.broader, [{ uri: parent.uri, notation: parent.notation }])
   })
 
   it("splits broaderNotation at |", async () => {
